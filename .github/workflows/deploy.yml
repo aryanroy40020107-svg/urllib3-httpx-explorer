@@ -1,0 +1,60 @@
+name: Build and Deploy urllib3 HTTPX Explorer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout script repository
+        uses: actions/checkout@v4
+
+      - name: Sparse-checkout urllib3 & HTTPX Milestones
+        run: |
+          mkdir -p /tmp/repos
+          U3_HOST="github.com"
+          U3_PATH="urllib3/urllib3.git"
+          U3_REPO="https://${U3_HOST}/${U3_PATH}"
+
+          HX_HOST="github.com"
+          HX_PATH="encode/httpx.git"
+          HX_REPO="https://${HX_HOST}/${HX_PATH}"
+
+          U10=$(git ls-remote --tags --refs "$U3_REPO" 'refs/tags/1.0*' | awk -F/ '{print $3}' | sort -V | head -n 1)
+          H13=$(git ls-remote --tags --refs "$HX_REPO" 'refs/tags/0.13.*' | awk -F/ '{print $3}' | sort -V | head -n 1)
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "$U10" "$U3_REPO" "/tmp/repos/urllib3-1.0"
+          git -C "/tmp/repos/urllib3-1.0" sparse-checkout set --no-cone \
+            urllib3
+
+          git clone --depth 1 --filter=blob:none --sparse "$U3_REPO" "/tmp/repos/urllib3-latest"
+          git -C "/tmp/repos/urllib3-latest" sparse-checkout set --no-cone \
+            src/urllib3
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "$H13" "$HX_REPO" "/tmp/repos/httpx-0.13.0"
+          git -C "/tmp/repos/httpx-0.13.0" sparse-checkout set --no-cone \
+            httpx
+
+          git clone --depth 1 --filter=blob:none --sparse "$HX_REPO" "/tmp/repos/httpx-latest"
+          git -C "/tmp/repos/httpx-latest" sparse-checkout set --no-cone \
+            httpx
+
+      - name: Generate Multi-Version Clickable HTML
+        run: |
+          python3 build_html.py /tmp/repos /tmp/site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/site
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
